@@ -90,8 +90,8 @@ when the text is the same. Up to 0.1.8 it trusted the hash alone, so a schema
 that changed after the build could, at about one chance in four billion for a
 schema of the same length, be checked against the old one. An index written by
 0.1.8 or earlier has no texts and is refused with a message that says to run
-the build again. The texts add 305 bytes gzipped to a Worker bundle of five
-tools (4,674 to 4,979, esbuild, minified).
+the build again. The texts add 309 bytes gzipped to a Worker bundle of five
+tools (4,519 to 4,828 on ata-validator 1.66.3, esbuild, minified).
 
 Pass `onMissing: 'compile'` to fall back to compiling at
 run time, though that needs code generation and will not work in the runtime
