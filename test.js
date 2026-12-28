@@ -90,6 +90,17 @@ if (process.argv.includes('--verdicts')) {
 let checks = 0
 function ok (name, cond) { assert.strictEqual(cond, true, name); checks++ }
 
+// compileTools() in a process of its own, into a new directory.
+function buildTools (tools) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ata-mcp-key-'))
+  const built = spawnSync(process.execPath, ['-e', `
+    const { compileTools } = require(${JSON.stringify(require.resolve('./build.js'))})
+    compileTools({ tools: ${JSON.stringify(tools)}, outDir: ${JSON.stringify(dir)}, format: 'cjs' })
+      .then((r) => process.stdout.write(JSON.stringify(r)))
+  `], { encoding: 'utf8' })
+  return { dir, result: JSON.parse(built.stdout || '{}') }
+}
+
 // --- contract ---------------------------------------------------------------
 {
   const provider = new AtaJsonSchemaValidator()
@@ -242,15 +253,7 @@ for (const [name, build] of [['cfworker', cfworkerProvider], ['ajv', ajvProvider
   // checks below would pass for nothing: find a new pair.
   ok('the two schemas have one key', schemaKey(PAY) === schemaKey(REFUND))
 
-  const build = (tools) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ata-mcp-key-'))
-    const built = spawnSync(process.execPath, ['-e', `
-      const { compileTools } = require(${JSON.stringify(require.resolve('./build.js'))})
-      compileTools({ tools: ${JSON.stringify(tools)}, outDir: ${JSON.stringify(dir)}, format: 'cjs' })
-        .then((r) => process.stdout.write(JSON.stringify(r)))
-    `], { encoding: 'utf8' })
-    return { dir, result: JSON.parse(built.stdout || '{}') }
-  }
+  const build = buildTools
   const verdicts = (validate) => [1200, 2000, 4000].map((amount) => validate({ amount }).valid).join()
 
   // Built with one of them, asked for the other: a schema that changed after
@@ -294,6 +297,34 @@ for (const [name, build] of [['cfworker', cfworkerProvider], ['ajv', ajvProvider
   }
 
   for (const b of [alone, both, twins]) fs.rmSync(b.dir, { recursive: true, force: true })
+}
+
+// --- two schemas with one $id ------------------------------------------------
+// A server can give two tools schemas with the same `$id`, or change a tool's
+// schema and keep its `$id`. A provider that looks a validator up by `$id`
+// checks the second against the first: its valid input is refused and the
+// first one's input passes for it. Each schema is checked as itself here.
+{
+  const named = (field) => ({ $id: 'https://example.com/args', type: 'object', properties: { [field]: { type: 'string' } }, required: [field] })
+  const CITY = named('city')
+  const COUNTRY = named('country')
+  const verdicts = (validate) => [{ city: 'Paris' }, { country: 'France' }].map((input) => validate(input).valid).join()
+
+  const provider = new AtaJsonSchemaValidator()
+  ok('the first schema is checked as itself', verdicts(provider.getValidator(CITY)) === 'true,false')
+  ok('the second, with the same $id, as itself', verdicts(provider.getValidator(COUNTRY)) === 'false,true')
+  ok('and the first again afterwards', verdicts(provider.getValidator(CITY)) === 'true,false')
+
+  // The same tool after its schema changed: a new object, the old `$id`.
+  ok('a changed schema that keeps its $id is the new one', verdicts(provider.getValidator(named('country'))) === 'false,true')
+
+  const built = buildTools({ city: CITY, country: COUNTRY })
+  const index = require(built.result.index)
+  ok('both compile to entries of their own', built.result.compiled.length === 2 && Object.keys(index).length === 2)
+  const aot = new AtaAotJsonSchemaValidator(index)
+  ok('compiled: the first schema as itself', verdicts(aot.getValidator(CITY)) === 'true,false')
+  ok('compiled: the second as itself', verdicts(aot.getValidator(COUNTRY)) === 'false,true')
+  fs.rmSync(built.dir, { recursive: true, force: true })
 }
 
 // --- the /aot entry carries nothing ----------------------------------------
