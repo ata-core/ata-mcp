@@ -1,6 +1,6 @@
-import type { AtaAotJsonSchemaValidatorOptions, ValidationResult } from './index.js';
+import type { AtaAotJsonSchemaValidatorOptions, CompiledTool, ValidationResult } from './index.js';
 
-export type { AtaAotJsonSchemaValidatorOptions, ValidationResult };
+export type { AtaAotJsonSchemaValidatorOptions, CompiledTool, ValidationResult };
 
 /**
  * The ahead-of-time provider on its own, for Workers and other bundles that
@@ -8,6 +8,6 @@ export type { AtaAotJsonSchemaValidatorOptions, ValidationResult };
  * nor any Node builtin. `onMissing: 'compile'` needs `options.fallback` here.
  */
 export declare class AtaAotJsonSchemaValidator {
-  constructor(compiled: Record<string, { name: string; module: unknown }>, options?: AtaAotJsonSchemaValidatorOptions);
+  constructor(compiled: Record<string, CompiledTool | CompiledTool[]>, options?: AtaAotJsonSchemaValidatorOptions);
   getValidator<T>(schema: object): (input: unknown) => ValidationResult<T>;
 }

@@ -230,6 +230,72 @@ for (const [name, build] of [['cfworker', cfworkerProvider], ['ajv', ajvProvider
   fs.rmSync(outDir, { recursive: true, force: true })
 }
 
+// --- two schemas with one key ------------------------------------------------
+// The key is 32 bits and a length. These two schemas differ in their bounds
+// and have the same key, so a lookup that trusted the key checked `refund`
+// against `pay`: 1200 passed, 4000 was refused.
+{
+  const bounds = (minimum, maximum) => ({ type: 'object', properties: { amount: { type: 'integer', minimum, maximum } }, required: ['amount'] })
+  const PAY = bounds(1119, 3182)
+  const REFUND = bounds(1346, 4453)
+  // If the key function changes, this pair is no longer a collision and the
+  // checks below would pass for nothing: find a new pair.
+  ok('the two schemas have one key', schemaKey(PAY) === schemaKey(REFUND))
+
+  const build = (tools) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ata-mcp-key-'))
+    const built = spawnSync(process.execPath, ['-e', `
+      const { compileTools } = require(${JSON.stringify(require.resolve('./build.js'))})
+      compileTools({ tools: ${JSON.stringify(tools)}, outDir: ${JSON.stringify(dir)}, format: 'cjs' })
+        .then((r) => process.stdout.write(JSON.stringify(r)))
+    `], { encoding: 'utf8' })
+    return { dir, result: JSON.parse(built.stdout || '{}') }
+  }
+  const verdicts = (validate) => [1200, 2000, 4000].map((amount) => validate({ amount }).valid).join()
+
+  // Built with one of them, asked for the other: a schema that changed after
+  // the build. It is a miss, as any other schema nobody compiled.
+  const alone = build({ pay: PAY })
+  const index = require(alone.result.index)
+  const aot = new AtaAotJsonSchemaValidator(index)
+  ok('the compiled schema resolves', verdicts(aot.getValidator(PAY)) === 'true,true,false')
+  let threw = null
+  try { aot.getValidator(REFUND) } catch (e) { threw = e }
+  ok('a schema with the key of a compiled one is refused', threw !== null && /no compiled validator/.test(threw.message))
+  const falling = new AtaAotJsonSchemaValidator(index, { onMissing: 'compile' })
+  ok("under 'compile' it goes to the fallback", verdicts(falling.getValidator(REFUND)) === 'false,true,true')
+
+  // Built with both: one key, two entries, each tool its own schema.
+  const both = build({ pay: PAY, refund: REFUND })
+  ok('both are compiled', both.result.compiled.length === 2 && both.result.declined.length === 0)
+  const pair = require(both.result.index)
+  ok('the index keeps both under the one key', Object.keys(pair).length === 1 && Object.values(pair)[0].length === 2)
+  const shared = new AtaAotJsonSchemaValidator(pair)
+  ok('pay is checked against pay', verdicts(shared.getValidator(PAY)) === 'true,true,false')
+  ok('refund is checked against refund', verdicts(shared.getValidator(REFUND)) === 'false,true,true')
+  threw = null
+  try { shared.getValidator(bounds(1, 2)) } catch (e) { threw = e }
+  ok('the refusal names both', threw !== null && /pay/.test(threw.message) && /refund/.test(threw.message))
+
+  // Two tools with the same schema are one entry.
+  const twins = build({ pay: PAY, payAgain: { required: ['amount'], properties: PAY.properties, type: 'object' } })
+  const twinIndex = require(twins.result.index)
+  ok('two tools with one schema share an entry', twins.result.compiled.length === 2 && Object.keys(twinIndex).length === 1 && !Array.isArray(Object.values(twinIndex)[0]))
+  ok('and it answers for the schema', verdicts(new AtaAotJsonSchemaValidator(twinIndex).getValidator(PAY)) === 'true,true,false')
+
+  // An index written before the text was kept cannot be checked, and says so
+  // under either setting.
+  const old = {}
+  for (const [key, entry] of Object.entries(index)) old[key] = { name: entry.name, module: entry.module }
+  for (const options of [undefined, { onMissing: 'compile' }]) {
+    threw = null
+    try { new AtaAotJsonSchemaValidator(old, options).getValidator(PAY) } catch (e) { threw = e }
+    ok(`an index without texts is refused${options ? " under 'compile'" : ''}`, threw !== null && /re-run the build/.test(threw.message))
+  }
+
+  for (const b of [alone, both, twins]) fs.rmSync(b.dir, { recursive: true, force: true })
+}
+
 // --- the /aot entry carries nothing ----------------------------------------
 {
   const { AtaAotJsonSchemaValidator: AotOnly } = require('./aot.js')

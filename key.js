@@ -18,8 +18,12 @@ function canonical (value) {
 
 // FNV-1a over the canonical form. Not a security boundary, just a stable key,
 // and synchronous everywhere including a Worker, which WebCrypto is not.
-function schemaKey (schema) {
-  const s = canonical(schema)
+//
+// 32 bits and a length cannot tell every schema from every other: two schemas
+// that differ in a number can have one key. So the key only finds the place,
+// and whoever looks one up compares the canonical text kept beside the module
+// (aot.js) before it trusts what it found.
+function keyOf (s) {
   let h = 0x811c9dc5
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i)
@@ -28,4 +32,6 @@ function schemaKey (schema) {
   return h.toString(16).padStart(8, '0') + s.length.toString(16)
 }
 
-module.exports = { schemaKey }
+function schemaKey (schema) { return keyOf(canonical(schema)) }
+
+module.exports = { schemaKey, canonical, keyOf }
