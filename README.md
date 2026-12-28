@@ -82,7 +82,18 @@ The lookup is by a hash of the schema rather than by name or by object
 identity. A name has to be kept in step by hand and identity does not survive a
 bundler, while the hash comes from the schema itself: if the server declares a
 schema that was never compiled, `getValidator` says so instead of validating
-against the wrong one. Pass `onMissing: 'compile'` to fall back to compiling at
+against the wrong one.
+
+The hash is 32 bits, and two different schemas can have the same one. The index
+therefore keeps each schema's text beside its module, and a lookup answers only
+when the text is the same. Up to 0.1.8 it trusted the hash alone, so a schema
+that changed after the build could, at about one chance in four billion for a
+schema of the same length, be checked against the old one. An index written by
+0.1.8 or earlier has no texts and is refused with a message that says to run
+the build again. The texts add 305 bytes gzipped to a Worker bundle of five
+tools (4,674 to 4,979, esbuild, minified).
+
+Pass `onMissing: 'compile'` to fall back to compiling at
 run time, though that needs code generation and will not work in the runtime
 this exists for.
 

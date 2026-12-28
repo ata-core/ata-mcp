@@ -37,8 +37,11 @@ export interface AtaAotJsonSchemaValidatorOptions extends AtaJsonSchemaValidator
  * Measured on five tool schemas: the runtime provider costs about 85 KB
  * gzipped and 12 ms of cold start in a Worker bundle, against 0.74 ms here.
  */
+/** One entry of the index `compileTools()` writes. `text` is the schema's canonical form, which a lookup is checked against. */
+export interface CompiledTool { name: string; module: unknown; text: string }
+
 export declare class AtaAotJsonSchemaValidator {
-  constructor(compiled: Record<string, { name: string; module: unknown }>, options?: AtaAotJsonSchemaValidatorOptions);
+  constructor(compiled: Record<string, CompiledTool | CompiledTool[]>, options?: AtaAotJsonSchemaValidatorOptions);
   getValidator<T>(schema: object): (input: unknown) => ValidationResult<T>;
 }
 

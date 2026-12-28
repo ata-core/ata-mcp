@@ -6,7 +6,7 @@
 // tools and this file. The main entry's class is this one with the runtime
 // provider as the 'compile' fallback.
 
-const { schemaKey } = require('./key.js')
+const { canonical, keyOf } = require('./key.js')
 const { terse, detailed } = require('./render.js')
 
 // The ahead-of-time provider. Same interface, but `getValidator` looks up a
@@ -22,8 +22,10 @@ const { terse, detailed } = require('./render.js')
 //   import tools from './compiled/index.mjs'
 //   new McpServer(info, { validator: new AtaAotJsonSchemaValidator(tools) })
 //
-// Lookup is by a hash of the schema, so a tool whose schema changed without
-// the build being re-run misses rather than validating against the old one.
+// Lookup is by a hash of the schema, and the entry it finds answers only if
+// it was compiled from the same canonical text: the hash is 32 bits, and two
+// different schemas can share one. So a tool whose schema changed without the
+// build being re-run misses rather than validating against another schema.
 class AtaAotJsonSchemaValidator {
   /**
    * options.onMissing  'throw' (default) or 'compile'. A schema with no
@@ -53,10 +55,18 @@ class AtaAotJsonSchemaValidator {
   }
 
   getValidator (schema) {
-    const entry = this._compiled[schemaKey(schema)]
+    const text = canonical(schema)
+    const slot = this._compiled[keyOf(text)]
+    // One entry, or a list where the build met two schemas with one key.
+    const found = Array.isArray(slot) ? slot : (slot ? [slot] : [])
+    if (found.some((e) => typeof e.text !== 'string')) {
+      // An index from before the text was kept: a lookup in it cannot be checked.
+      throw new Error('AtaAotJsonSchemaValidator: this index was written by an older @ata-project/mcp; re-run the build step.')
+    }
+    const entry = found.find((e) => e.text === text)
     if (!entry) {
       if (this._onMissing === 'compile') return this._fallback.getValidator(schema)
-      const names = Object.values(this._compiled).map((e) => e.name).join(', ')
+      const names = Object.values(this._compiled).flat().map((e) => e.name).join(', ')
       throw new Error(
         'AtaAotJsonSchemaValidator: no compiled validator for this schema. ' +
         'Re-run the build step; a schema that changed after it was compiled will not match. ' +
